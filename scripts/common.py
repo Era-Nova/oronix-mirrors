@@ -288,6 +288,7 @@ def validate_https_url(
     *,
     allow_empty: bool = False,
     allow_trailing_slash: bool = True,
+    allow_query: bool = True,
     forbid_first_party_github: bool = False,
 ) -> list[str]:
     """Validate an HTTPS URL against the Stage 0 strict anti-SSRF contract."""
@@ -324,6 +325,8 @@ def validate_https_url(
         return [f"{context}: URL scheme must be 'https'"]
     if parsed.username is not None or parsed.password is not None:
         return [f"{context}: URL userinfo is forbidden"]
+    if not allow_query and ("?" in raw or parsed.query):
+        return [f"{context}: URL query ('?') is forbidden"]
     if parsed.fragment:
         return [f"{context}: URL fragment ('#') is forbidden"]
     if port is not None and not (1 <= port <= 65535):
@@ -346,15 +349,23 @@ def validate_https_url(
     if is_non_public_ip_host(host):
         return [f"{context}: private or non-public IP host forbidden: {host!r}"]
 
-    if ":" not in host and parse_inet_aton_ipv4(_strip_host_decorations(host)) is None:
+    norm_host = _strip_host_decorations(host)
+    if ":" not in host and parse_inet_aton_ipv4(norm_host) is None:
         if not HOSTNAME_RE.match(host.lower()):
             return [f"{context}: invalid hostname {host!r}"]
+        # RFC 3696: TLD/final label cannot be all-numeric (blocks malformed octal IPv4 like 127.0.0.08).
+        if norm_host.rsplit(".", 1)[-1].isdigit():
+            return [f"{context}: all-numeric final hostname label is forbidden: {host!r}"]
 
-    if any(seg == ".." for seg in (parsed.path or "").split("/")):
+    path = parsed.path or ""
+    if any(seg == ".." for seg in path.split("/")):
         return [f"{context}: path traversal ('..') is forbidden"]
+    path_lower = path.lower()
+    for bad_pct in ("%2e", "%2f", "%5c", "%00"):
+        if bad_pct in path_lower:
+            return [f"{context}: forbidden percent-encoded sequence {bad_pct!r} in URL path"]
 
     if forbid_first_party_github:
-        norm_host = _strip_host_decorations(host)
         if norm_host in FIRST_PARTY_GITHUB_HOSTS:
             return [
                 f"{context}: githubMirror prefix must not target first-party GitHub host {norm_host!r}"

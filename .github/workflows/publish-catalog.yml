@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: catalog-publish
+  group: oronix-mirrors-main-publish
   cancel-in-progress: false
 
 permissions:
@@ -33,10 +33,9 @@ jobs:
           set -euo pipefail
           make docs
           make catalog
-          if git diff --quiet -- catalog/v1/index.json; then
-            echo "index_changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "index_changed=true" >> "$GITHUB_OUTPUT"
+          INDEX_CHANGED=false
+          if ! git diff --quiet -- catalog/v1/index.json || [ -n "$(git ls-files --others --exclude-standard -- catalog/v1/index.json)" ]; then
+            INDEX_CHANGED=true
             python3 - <<'PY'
           import json
           from pathlib import Path
@@ -51,12 +50,18 @@ jobs:
           PY
             make catalog
           fi
+          echo "index_changed=${INDEX_CHANGED}" >> "$GITHUB_OUTPUT"
+          if [ "$INDEX_CHANGED" = "true" ] || [ ! -f catalog/v1/index.json.sig ]; then
+            echo "needs_sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs_sign=false" >> "$GITHUB_OUTPUT"
+          fi
           make check-catalog
           make check-docs
           make test
 
       - name: Sign catalog/v1/index.json
-        if: steps.rebuild.outputs.index_changed == 'true'
+        if: steps.rebuild.outputs.needs_sign == 'true'
         env:
           SIGNING_KEY_PEM: ${{ secrets.ORONIX_MIRRORS_SIGNING_KEY_PEM }}
         run: |
@@ -65,8 +70,8 @@ jobs:
             echo "ERROR: ORONIX_MIRRORS_SIGNING_KEY_PEM secret is not configured" >&2
             exit 1
           fi
-          if [ ! -f keys/mirrors-k1.pub.pem ]; then
-            echo "ERROR: keys/mirrors-k1.pub.pem is missing; provision dedicated keys per keys/README.md" >&2
+          if ! compgen -G "keys/mirrors-*.pub.pem" > /dev/null; then
+            echo "ERROR: no keys/mirrors-*.pub.pem found; provision dedicated keys per keys/README.md" >&2
             exit 1
           fi
           KEY_FILE="$(mktemp "$RUNNER_TEMP/mirrors-signing-XXXXXX.key")"
@@ -81,27 +86,22 @@ jobs:
           python3 scripts/sign_catalog.py verify \
             --input catalog/v1/index.json \
             --signature catalog/v1/index.json.sig \
-            --public-key keys/mirrors-k1.pub.pem
+            --public-keys-dir keys
 
       - name: Commit & push signed catalog
         run: |
           set -euo pipefail
-          if git diff --quiet -- state/catalog.json catalog/v1/ docs/; then
-            echo "No catalog or docs changes to publish."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/catalog.json catalog/v1/index.json catalog/v1/mirrors-seed.json docs/MIRRORS.md docs/MIRRORS_zh.md
-          if [ -f catalog/v1/index.json.sig ]; then
-            git add catalog/v1/index.json.sig
-          fi
-          SEQ="$(python3 -c 'import json; print(json.load(open("catalog/v1/index.json"))["catalogSeq"])')"
-          git commit -m "chore(catalog): publish updated mirrors rules & docs (seq=${SEQ})"
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then
-              exit 0
+          if [ -n "$(git status --porcelain -- state/catalog.json catalog/v1/ docs/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state/catalog.json catalog/v1/index.json catalog/v1/mirrors-seed.json docs/MIRRORS.md docs/MIRRORS_zh.md
+            if [ -f catalog/v1/index.json.sig ]; then
+              git add catalog/v1/index.json.sig
             fi
-            git pull --rebase origin main
-          done
-          exit 1
+            SEQ="$(python3 -c 'import json; print(json.load(open("catalog/v1/index.json"))["catalogSeq"])')"
+            git commit -m "chore(catalog): publish updated mirrors rules & docs (seq=${SEQ})"
+            # Fast-forward push only; never rebase after signing so signature always covers exact main bytes.
+            git push origin HEAD:main
+          else
+            echo "No catalog or docs changes to publish."
+          fi

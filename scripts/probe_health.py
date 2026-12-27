@@ -4,6 +4,7 @@
 Features:
   - HTTPS-only requests with anti-SSRF validation on initial URLs and every redirect hop
   - Strict connect/read timeouts and capped response reads (16 KiB)
+  - Upstream sanity check & all-down circuit breaker (inconclusive runs preserve health state)
   - Consecutive-failure hysteresis (default threshold=2 before flipping healthy -> false)
   - Keeps human-edited rules/*.json untouched; updates only state/catalog.json
   - Injectable HTTP transport for deterministic offline unit testing
@@ -45,6 +46,8 @@ MAX_PROBE_BODY_BYTES = 16 * 1024
 MAX_ERROR_LEN = 200
 PROBE_USER_AGENT = "Oronix-Mirrors-Probe/1.0"
 DEFAULT_GITHUB_PROBE_TARGET = "https://raw.githubusercontent.com/Era-Nova/oronix-mirrors/main/LICENSE"
+DEFAULT_UPSTREAM_SANITY_URL = "https://raw.githubusercontent.com/Era-Nova/oronix/master/README.md"
+EXIT_INCONCLUSIVE = 75  # EX_TEMPFAIL: runner/upstream network inconclusive; health state preserved
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +76,8 @@ class ProbeSummary:
     outcomes: list[ProbeOutcome]
     health_changed: bool
     state_changed: bool
+    inconclusive: bool = False
+    inconclusive_reason: str = ""
 
 
 TransportFn = Callable[[str, float], ProbeResponse]
@@ -220,6 +225,25 @@ def apply_probe_hysteresis(
     }
 
 
+def probe_upstream_sanity(
+    url: str,
+    *,
+    transport: TransportFn,
+    timeout: float,
+) -> tuple[bool, str]:
+    """Verify basic runner/upstream GitHub HTTPS reachability before trusting probe failures."""
+    url_errs = validate_https_url(url, "upstream_sanity", allow_empty=False, allow_trailing_slash=True)
+    if url_errs:
+        return False, _sanitize_error(url_errs[0])
+    resp = transport(url, timeout)
+    ok, err_msg = evaluate_probe_response(resp, "")
+    if not ok:
+        return False, err_msg
+    if not resp.body.strip():
+        return False, "Empty response body"
+    return True, ""
+
+
 def probe_all(
     root: Path,
     *,
@@ -227,6 +251,7 @@ def probe_all(
     failure_threshold: int = DEFAULT_FAILURE_THRESHOLD,
     timeout: float = DEFAULT_TIMEOUT_SEC,
     github_probe_target: str = DEFAULT_GITHUB_PROBE_TARGET,
+    upstream_sanity_url: str = DEFAULT_UPSTREAM_SANITY_URL,
     now_iso: str | None = None,
     dry_run: bool = False,
 ) -> ProbeSummary:
@@ -236,6 +261,20 @@ def probe_all(
     checked_at = now_iso or utc_now_iso()
     http_get = transport or default_http_transport
 
+    sanity_ok, sanity_err = probe_upstream_sanity(
+        upstream_sanity_url,
+        transport=http_get,
+        timeout=eff_timeout,
+    )
+    if not sanity_ok:
+        return ProbeSummary(
+            outcomes=[],
+            health_changed=False,
+            state_changed=False,
+            inconclusive=True,
+            inconclusive_reason=f"upstream sanity probe failed ({upstream_sanity_url}): {sanity_err}",
+        )
+
     mirrors_doc = load_json(root / "rules/mirrors.json")
     gh_mirrors_doc = load_json(root / "rules/github_mirrors.json")
     state_path = root / "state/catalog.json"
@@ -244,12 +283,8 @@ def probe_all(
     prev_mirrors_state = state_doc.get("mirrors") if isinstance(state_doc.get("mirrors"), dict) else {}
     prev_gh_state = state_doc.get("githubMirrors") if isinstance(state_doc.get("githubMirrors"), dict) else {}
 
-    new_mirrors_state: dict[str, dict[str, Any]] = {}
-    new_gh_state: dict[str, dict[str, Any]] = {}
-    outcomes: list[ProbeOutcome] = []
-    health_changed = False
-
-    # Probe mirrors
+    # Phase 1: collect raw probe results without mutating state
+    raw_mirrors: list[tuple[str, str, bool, int | None, str]] = []
     for m in mirrors_doc.get("mirrors") or []:
         if not isinstance(m, dict):
             continue
@@ -258,40 +293,17 @@ def probe_all(
             continue
         mid = str(m["id"])
         url, expected_sub = spec
-        url_errs = validate_https_url(url, f"mirrors.{mid}", allow_empty=False, allow_trailing_slash=True)
+        url_errs = validate_https_url(
+            url, f"mirrors.{mid}", allow_empty=False, allow_trailing_slash=True, allow_query=False
+        )
         if url_errs:
             resp = ProbeResponse(status=0, latency_ms=None, error=url_errs[0])
         else:
             resp = http_get(url, eff_timeout)
         ok, err_msg = evaluate_probe_response(resp, expected_sub)
-        prev = prev_mirrors_state.get(mid)
-        prev_healthy = bool(prev.get("healthy", True)) if isinstance(prev, dict) else True
-        updated = apply_probe_hysteresis(
-            prev,
-            ok=ok,
-            latency_ms=resp.latency_ms,
-            error=err_msg,
-            checked_at=checked_at,
-            failure_threshold=failure_threshold,
-        )
-        new_mirrors_state[mid] = updated
-        if updated["healthy"] != prev_healthy:
-            health_changed = True
-        outcomes.append(
-            ProbeOutcome(
-                section="mirrors",
-                endpoint_id=mid,
-                probe_url=url,
-                ok=ok,
-                healthy_before=prev_healthy,
-                healthy_after=updated["healthy"],
-                consecutive_failures=updated["consecutiveFailures"],
-                latency_ms=updated["lastLatencyMs"],
-                error=updated["lastError"],
-            )
-        )
+        raw_mirrors.append((mid, url, ok, resp.latency_ms, err_msg))
 
-    # Probe githubMirrors
+    raw_gh: list[tuple[str, str, bool, int | None, str]] = []
     for gm in gh_mirrors_doc.get("githubMirrors") or []:
         if not isinstance(gm, dict):
             continue
@@ -302,6 +314,7 @@ def probe_all(
             f"githubMirrors.{gid}",
             allow_empty=False,
             allow_trailing_slash=False,
+            allow_query=False,
             forbid_first_party_github=True,
         )
         if url_errs:
@@ -309,32 +322,88 @@ def probe_all(
         else:
             resp = http_get(url, eff_timeout)
         ok, err_msg = evaluate_probe_response(resp, expected_sub)
-        prev = prev_gh_state.get(gid)
-        prev_healthy = bool(prev.get("healthy", True)) if isinstance(prev, dict) else True
-        updated = apply_probe_hysteresis(
-            prev,
-            ok=ok,
-            latency_ms=resp.latency_ms,
-            error=err_msg,
-            checked_at=checked_at,
-            failure_threshold=failure_threshold,
+        raw_gh.append((gid, url, ok, resp.latency_ms, err_msg))
+
+    # Phase 2: all-down circuit breaker — preserve existing health state intact
+    all_mirrors_down = bool(raw_mirrors) and all(not ok for _, _, ok, _, _ in raw_mirrors)
+    all_gh_down = bool(raw_gh) and all(not ok for _, _, ok, _, _ in raw_gh)
+    if all_mirrors_down or all_gh_down:
+        reasons: list[str] = []
+        if all_mirrors_down:
+            reasons.append(f"100% of non-official mirrors failed ({len(raw_mirrors)}/{len(raw_mirrors)})")
+        if all_gh_down:
+            reasons.append(f"100% of githubMirrors failed ({len(raw_gh)}/{len(raw_gh)})")
+        outcomes: list[ProbeOutcome] = []
+        for section, raw_list, prev_bucket in (
+            ("mirrors", raw_mirrors, prev_mirrors_state),
+            ("githubMirrors", raw_gh, prev_gh_state),
+        ):
+            for eid, url, ok, latency_ms, err_msg in raw_list:
+                prev = prev_bucket.get(eid)
+                prev_healthy = bool(prev.get("healthy", True)) if isinstance(prev, dict) else True
+                prev_failures = (
+                    int(prev["consecutiveFailures"])
+                    if isinstance(prev, dict) and is_strict_int(prev.get("consecutiveFailures"))
+                    else 0
+                )
+                outcomes.append(
+                    ProbeOutcome(
+                        section=section,
+                        endpoint_id=eid,
+                        probe_url=url,
+                        ok=ok,
+                        healthy_before=prev_healthy,
+                        healthy_after=prev_healthy,
+                        consecutive_failures=prev_failures,
+                        latency_ms=latency_ms,
+                        error=err_msg,
+                    )
+                )
+        return ProbeSummary(
+            outcomes=outcomes,
+            health_changed=False,
+            state_changed=False,
+            inconclusive=True,
+            inconclusive_reason="; ".join(reasons),
         )
-        new_gh_state[gid] = updated
-        if updated["healthy"] != prev_healthy:
-            health_changed = True
-        outcomes.append(
-            ProbeOutcome(
-                section="githubMirrors",
-                endpoint_id=gid,
-                probe_url=url,
+
+    # Phase 3: apply hysteresis and persist updated state
+    new_mirrors_state: dict[str, dict[str, Any]] = {}
+    new_gh_state: dict[str, dict[str, Any]] = {}
+    outcomes = []
+    health_changed = False
+
+    for section, raw_list, prev_bucket, target_bucket in (
+        ("mirrors", raw_mirrors, prev_mirrors_state, new_mirrors_state),
+        ("githubMirrors", raw_gh, prev_gh_state, new_gh_state),
+    ):
+        for eid, url, ok, latency_ms, err_msg in raw_list:
+            prev = prev_bucket.get(eid)
+            prev_healthy = bool(prev.get("healthy", True)) if isinstance(prev, dict) else True
+            updated = apply_probe_hysteresis(
+                prev,
                 ok=ok,
-                healthy_before=prev_healthy,
-                healthy_after=updated["healthy"],
-                consecutive_failures=updated["consecutiveFailures"],
-                latency_ms=updated["lastLatencyMs"],
-                error=updated["lastError"],
+                latency_ms=latency_ms,
+                error=err_msg,
+                checked_at=checked_at,
+                failure_threshold=failure_threshold,
             )
-        )
+            target_bucket[eid] = updated
+            if updated["healthy"] != prev_healthy:
+                health_changed = True
+            outcomes.append(
+                ProbeOutcome(
+                    section=section,
+                    endpoint_id=eid,
+                    probe_url=url,
+                    ok=ok,
+                    healthy_before=prev_healthy,
+                    healthy_after=updated["healthy"],
+                    consecutive_failures=updated["consecutiveFailures"],
+                    latency_ms=updated["lastLatencyMs"],
+                    error=updated["lastError"],
+                )
+            )
 
     next_state = {
         "schemaVersion": state_doc.get("schemaVersion", 1),
@@ -376,6 +445,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Target GitHub raw HTTPS URL fetched through each githubMirror prefix",
     )
     parser.add_argument(
+        "--upstream-sanity-url",
+        default=DEFAULT_UPSTREAM_SANITY_URL,
+        help="Upstream HTTPS sanity probe URL checked before trusting endpoint results",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Run probes and print summary without modifying state/catalog.json",
@@ -387,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
         failure_threshold=args.failure_threshold,
         timeout=args.timeout,
         github_probe_target=args.github_probe_target,
+        upstream_sanity_url=args.upstream_sanity_url,
         dry_run=args.dry_run,
     )
 
@@ -403,6 +478,14 @@ def main(argv: list[str] | None = None) -> int:
             f"[{o.section}] {o.endpoint_id}: {status_str} latency={lat_str} "
             f"failures={o.consecutive_failures}{transition}{err_suffix}"
         )
+
+    if summary.inconclusive:
+        print(
+            f"WARNING: Probe run inconclusive ({summary.inconclusive_reason}); "
+            "preserving existing health state in state/catalog.json.",
+            file=sys.stderr,
+        )
+        return EXIT_INCONCLUSIVE
 
     mode = "DRY-RUN" if args.dry_run else "UPDATED"
     print(

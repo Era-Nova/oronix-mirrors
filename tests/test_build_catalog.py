@@ -152,6 +152,97 @@ class BuildCatalogValidationTests(unittest.TestCase):
         self.assertTrue(is_non_public_ip_host("100.64.1.2"))
         self.assertFalse(is_non_public_ip_host("mirrors.tuna.tsinghua.edu.cn"))
 
+    def test_url_hardening_numeric_tld_queries_and_encoded_paths(self) -> None:
+        # 1. All-numeric final hostname labels (blocks malformed octal IPv4 like 127.0.0.08)
+        for numeric_tld_url in (
+            "https://127.0.0.08/",
+            "https://127.0.0.08/nix",
+            "https://127.0.0.08./nix",
+            "https://127.0.0.09/nix",
+            "https://0177.0.0.08/nix",
+            "https://10.0.0.08/nix",
+            "https://example.123/nix",
+            "https://1.2.3.4.5/nix",
+            "https://08/nix",
+        ):
+            errs = validate_https_url(numeric_tld_url, "test")
+            self.assertTrue(errs, f"Expected all-numeric final label to be rejected: {numeric_tld_url!r}")
+
+        # 2. Percent-encoded traversal & NUL bytes in URL paths (case-insensitive)
+        for encoded_bad_url in (
+            "https://mirrors.nju.edu.cn/%2e%2e/etc/passwd",
+            "https://mirrors.nju.edu.cn/%2E%2E/etc/passwd",
+            "https://mirrors.nju.edu.cn/nix/%2e/cache",
+            "https://mirrors.nju.edu.cn/a%2fb",
+            "https://mirrors.nju.edu.cn/a%2Fb",
+            "https://mirrors.nju.edu.cn/a%5cb",
+            "https://mirrors.nju.edu.cn/a%5Cb",
+            "https://mirrors.nju.edu.cn/nix%00.json",
+            "https://mirrors.nju.edu.cn/a/b%00",
+        ):
+            errs = validate_https_url(encoded_bad_url, "test")
+            self.assertTrue(errs, f"Expected encoded traversal/NUL path to be rejected: {encoded_bad_url!r}")
+
+        # 3. Query strings rejected when allow_query=False (including bare '?'), allowed by default when clean
+        for query_url in (
+            "https://honkai.cachix.org?priority=1",
+            "https://honkai.cachix.org?",
+            "https://mirrors.nju.edu.cn/nix-channels/store?priority=1&want-mass-query=true",
+            "https://hk.gh-proxy.org#frag",
+        ):
+            self.assertTrue(
+                validate_https_url(query_url, "test", allow_trailing_slash=False, allow_query=False),
+                f"Expected query/fragment to be rejected when allow_query=False: {query_url!r}",
+            )
+        self.assertEqual(
+            validate_https_url("https://example.org/file?token=abc", "test", allow_query=True),
+            [],
+        )
+
+        # 4. Catalog-level enforcement on githubMirrors[].prefix, mirrors[].{baseUrl,alpine,nix}, extraCaches[].url
+        comm = _make_valid_community_catalog()
+
+        for bad_prefix in (
+            "https://hk.gh-proxy.org?priority=1",
+            "https://hk.gh-proxy.org?",
+            "https://hk.gh-proxy.org#frag",
+            "https://127.0.0.08",
+            "https://hk.gh-proxy.org/%2e%2e/evil",
+            "https://hk.gh-proxy.org/a%00b",
+        ):
+            mut = copy.deepcopy(comm)
+            mut["githubMirrors"][0]["prefix"] = bad_prefix
+            errs = validate_catalog_document(mut, is_official=False)
+            self.assertTrue(errs, f"Expected githubMirrors[].prefix to be rejected: {bad_prefix!r}")
+
+        for field in ("baseUrl", "alpine", "nix"):
+            for bad_url in (
+                "https://mirrors.nju.edu.cn?priority=1",
+                "https://mirrors.nju.edu.cn?",
+                "https://mirrors.nju.edu.cn#frag",
+                "https://127.0.0.08",
+                "https://mirrors.nju.edu.cn/%2Fstore",
+                "https://mirrors.nju.edu.cn/%5Cstore",
+                "https://mirrors.nju.edu.cn/store%00",
+            ):
+                mut = copy.deepcopy(comm)
+                mut["mirrors"][0][field] = bad_url
+                errs = validate_catalog_document(mut, is_official=False)
+                self.assertTrue(errs, f"Expected mirrors[].{field} to be rejected: {bad_url!r}")
+
+        for bad_cache_url in (
+            "https://honkai.cachix.org?priority=1",
+            "https://honkai.cachix.org?",
+            "https://honkai.cachix.org#frag",
+            "https://127.0.0.08",
+            "https://honkai.cachix.org/%2e%2e/cache",
+            "https://honkai.cachix.org/cache%00",
+        ):
+            mut = copy.deepcopy(comm)
+            mut["extraCaches"][0]["url"] = bad_cache_url
+            errs = validate_catalog_document(mut, is_official=False)
+            self.assertTrue(errs, f"Expected extraCaches[].url to be rejected: {bad_cache_url!r}")
+
     def test_first_party_github_hosts_rejected_for_github_mirror_prefix(self) -> None:
         for host in FIRST_PARTY_GITHUB_HOSTS:
             errs = validate_https_url(

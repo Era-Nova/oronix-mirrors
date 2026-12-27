@@ -55,6 +55,31 @@ def sign_file(input_path: Path, output_sig_path: Path, private_key_path: Path) -
     return b64
 
 
+def _decode_canonical_signature(signature_path: Path) -> bytes | None:
+    try:
+        raw_text = signature_path.read_text(encoding="ascii")
+    except UnicodeDecodeError:
+        return None
+
+    b64_text = raw_text.rstrip("\n")
+    if not b64_text or "\n" in b64_text or "\r" in b64_text or b64_text != b64_text.strip():
+        return None
+    try:
+        der_bytes = base64.b64decode(b64_text, validate=True)
+    except Exception:
+        return None
+    if not der_bytes or base64.b64encode(der_bytes).decode("ascii") != b64_text:
+        return None
+    return der_bytes
+
+
+def list_pinned_public_keys(public_keys_dir: Path) -> list[Path]:
+    """Return sorted `mirrors-*.pub.pem` files in `public_keys_dir` (empty if missing)."""
+    if not public_keys_dir.is_dir():
+        return []
+    return sorted(p for p in public_keys_dir.glob("mirrors-*.pub.pem") if p.is_file())
+
+
 def verify_file(input_path: Path, signature_path: Path, public_key_path: Path) -> bool:
     """Verify single-line canonical Base64 DER signature against exact raw bytes of `input_path`."""
     if not input_path.is_file():
@@ -64,19 +89,8 @@ def verify_file(input_path: Path, signature_path: Path, public_key_path: Path) -
     if not public_key_path.is_file():
         raise FileNotFoundError(f"Public key not found: {public_key_path}")
 
-    try:
-        raw_text = signature_path.read_text(encoding="ascii")
-    except UnicodeDecodeError:
-        return False
-
-    b64_text = raw_text.rstrip("\n")
-    if not b64_text or "\n" in b64_text or "\r" in b64_text or b64_text != b64_text.strip():
-        return False
-    try:
-        der_bytes = base64.b64decode(b64_text, validate=True)
-    except Exception:
-        return False
-    if not der_bytes or base64.b64encode(der_bytes).decode("ascii") != b64_text:
+    der_bytes = _decode_canonical_signature(signature_path)
+    if der_bytes is None:
         return False
 
     with tempfile.NamedTemporaryFile(prefix="oronix-mirrors-verify-", suffix=".der", delete=True) as tmp:
@@ -93,6 +107,40 @@ def verify_file(input_path: Path, signature_path: Path, public_key_path: Path) -
             ]
         )
         return proc.returncode == 0
+
+
+def verify_file_against_dir(input_path: Path, signature_path: Path, public_keys_dir: Path) -> Path | None:
+    """Verify against every `mirrors-*.pub.pem` in `public_keys_dir`; return matched key or None (fail closed)."""
+    if not input_path.is_file():
+        raise FileNotFoundError(f"Input file not found: {input_path}")
+    if not signature_path.is_file():
+        raise FileNotFoundError(f"Signature file not found: {signature_path}")
+
+    keys = list_pinned_public_keys(public_keys_dir)
+    if not keys:
+        return None
+
+    der_bytes = _decode_canonical_signature(signature_path)
+    if der_bytes is None:
+        return None
+
+    with tempfile.NamedTemporaryFile(prefix="oronix-mirrors-verify-", suffix=".der", delete=True) as tmp:
+        Path(tmp.name).write_bytes(der_bytes)
+        for key_path in keys:
+            proc = _run_openssl(
+                [
+                    "dgst",
+                    "-sha256",
+                    "-verify",
+                    str(key_path),
+                    "-signature",
+                    tmp.name,
+                    str(input_path),
+                ]
+            )
+            if proc.returncode == 0:
+                return key_path
+    return None
 
 
 def export_spki_base64(public_key_path: Path) -> str:
@@ -125,7 +173,13 @@ def main(argv: list[str] | None = None) -> int:
     p_verify = sub.add_parser("verify", help="Verify catalog index.json against index.json.sig")
     p_verify.add_argument("--input", type=Path, required=True)
     p_verify.add_argument("--signature", type=Path, required=True)
-    p_verify.add_argument("--public-key", type=Path, required=True)
+    key_group = p_verify.add_mutually_exclusive_group(required=True)
+    key_group.add_argument("--public-key", type=Path, help="Single PEM public key file")
+    key_group.add_argument(
+        "--public-keys-dir",
+        type=Path,
+        help="Directory of pinned mirrors-*.pub.pem public keys (any match succeeds)",
+    )
 
     p_spki = sub.add_parser("spki", help="Print compact SPKI Base64 for pinning in Oronix Java")
     p_spki.add_argument("--public-key", type=Path, required=True)
@@ -136,6 +190,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Signed {args.input} -> {args.output} ({len(b64)} chars base64)")
         return 0
     if args.cmd == "verify":
+        if args.public_keys_dir is not None:
+            matched = verify_file_against_dir(args.input, args.signature, args.public_keys_dir)
+            if matched is not None:
+                print(f"OK: signature verification for {args.input} (matched {matched.name})")
+                return 0
+            print(f"FAIL: signature verification for {args.input} (no matching mirrors-*.pub.pem in {args.public_keys_dir})")
+            return 1
         ok = verify_file(args.input, args.signature, args.public_key)
         print(f"{'OK' if ok else 'FAIL'}: signature verification for {args.input}")
         return 0 if ok else 1

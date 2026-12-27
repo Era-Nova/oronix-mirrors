@@ -277,13 +277,19 @@ def validate_catalog_document(
                     errors.append(f"{ctx}: 'official' mirror must keep baseUrl/alpine/nix empty")
             else:
                 errors.extend(
-                    validate_https_url(base_url, f"{ctx}.baseUrl", allow_empty=True, allow_trailing_slash=False)
+                    validate_https_url(
+                        base_url, f"{ctx}.baseUrl", allow_empty=True, allow_trailing_slash=False, allow_query=False
+                    )
                 )
                 errors.extend(
-                    validate_https_url(alpine_url, f"{ctx}.alpine", allow_empty=True, allow_trailing_slash=False)
+                    validate_https_url(
+                        alpine_url, f"{ctx}.alpine", allow_empty=True, allow_trailing_slash=False, allow_query=False
+                    )
                 )
                 errors.extend(
-                    validate_https_url(nix_url, f"{ctx}.nix", allow_empty=True, allow_trailing_slash=False)
+                    validate_https_url(
+                        nix_url, f"{ctx}.nix", allow_empty=True, allow_trailing_slash=False, allow_query=False
+                    )
                 )
                 if not any(isinstance(u, str) and u != "" for u in (base_url, alpine_url, nix_url)):
                     errors.append(f"{ctx}: non-official mirror must specify at least one HTTPS URL")
@@ -344,6 +350,7 @@ def validate_catalog_document(
                     f"{ctx}.prefix",
                     allow_empty=False,
                     allow_trailing_slash=False,
+                    allow_query=False,
                     forbid_first_party_github=True,
                 )
             )
@@ -382,7 +389,9 @@ def validate_catalog_document(
             errors.extend(validate_safe_text(ec.get("name"), f"{ctx}.name", required=True, max_len=120))
             errors.extend(validate_safe_text(ec.get("description"), f"{ctx}.description", required=False, max_len=512))
             errors.extend(
-                validate_https_url(ec.get("url"), f"{ctx}.url", allow_empty=False, allow_trailing_slash=False)
+                validate_https_url(
+                    ec.get("url"), f"{ctx}.url", allow_empty=False, allow_trailing_slash=False, allow_query=False
+                )
             )
             if not is_valid_public_key(ec.get("publicKey")):
                 errors.append(f"{ctx}.publicKey: invalid Nix binary cache public key {ec.get('publicKey')!r}")
