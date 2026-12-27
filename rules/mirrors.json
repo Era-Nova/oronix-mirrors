@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "mirrors": [
+    {
+      "id": "nju",
+      "name": "南京大学 (NJU)",
+      "description": "南京大学开源镜像站（教育网/公网双栈）",
+      "region": "cn",
+      "baseUrl": "https://mirrors.nju.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "tuna",
+      "priority": 10
+    },
+    {
+      "id": "cernet",
+      "name": "校园网联合镜像站 (CERNET)",
+      "description": "教育网多校智能调度镜像",
+      "region": "cn",
+      "baseUrl": "https://mirrors.cernet.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "tuna",
+      "priority": 20
+    },
+    {
+      "id": "tuna",
+      "name": "清华大学 (TUNA)",
+      "description": "清华大学开源软件镜像站",
+      "region": "cn",
+      "baseUrl": "https://mirrors.tuna.tsinghua.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "nju",
+      "priority": 30
+    },
+    {
+      "id": "bfsu",
+      "name": "北京外国语大学 (BFSU)",
+      "description": "北外开源软件镜像站",
+      "region": "cn",
+      "baseUrl": "https://mirrors.bfsu.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "nju",
+      "priority": 40
+    },
+    {
+      "id": "ustc",
+      "name": "中国科学技术大学 (USTC)",
+      "description": "中科大开源软件镜像站",
+      "region": "cn",
+      "baseUrl": "https://mirrors.ustc.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "tuna",
+      "priority": 50
+    },
+    {
+      "id": "official",
+      "name": "官方上游 (Official)",
+      "description": "Alpine 与 NixOS 官方直连源",
+      "region": "global",
+      "baseUrl": "",
+      "alpine": "",
+      "nix": "",
+      "backupId": "",
+      "priority": 100
+    }
+  ]
+}

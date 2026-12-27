@@ -1,0 +1,123 @@
+name: Daily Mirror & Proxy Health Probe
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Probe endpoints without modifying state/catalog.json or publishing"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: catalog-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    name: Probe Health, Rebuild & Re-Sign Only on Index Change
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run HTTPS health prober
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          python3 scripts/probe_health.py "${ARGS[@]}"
+
+      - name: Rebuild catalog and bump catalogSeq ONLY if index.json changed
+        id: rebuild
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          make catalog
+          if git diff --quiet -- catalog/v1/index.json; then
+            echo "index_changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "index_changed=true" >> "$GITHUB_OUTPUT"
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.common import utc_now_iso, write_json
+
+          p = Path("state/catalog.json")
+          doc = json.loads(p.read_text(encoding="utf-8"))
+          doc["catalogSeq"] = int(doc.get("catalogSeq") or 0) + 1
+          doc["lastUpdatedAt"] = utc_now_iso()
+          write_json(p, doc)
+          print(f"Bumped catalogSeq to {doc['catalogSeq']}")
+          PY
+            make catalog
+          fi
+          make check-catalog
+          make test
+
+      - name: Re-sign catalog/v1/index.json if index changed
+        if: ${{ inputs.dry_run != true && steps.rebuild.outputs.index_changed == 'true' }}
+        env:
+          SIGNING_KEY_PEM: ${{ secrets.ORONIX_MIRRORS_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY_PEM" ]; then
+            echo "ERROR: ORONIX_MIRRORS_SIGNING_KEY_PEM secret is not configured" >&2
+            exit 1
+          fi
+          if [ ! -f keys/mirrors-k1.pub.pem ]; then
+            echo "ERROR: keys/mirrors-k1.pub.pem is missing; provision dedicated keys per keys/README.md" >&2
+            exit 1
+          fi
+          KEY_FILE="$(mktemp "$RUNNER_TEMP/mirrors-signing-XXXXXX.key")"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          chmod 0600 "$KEY_FILE"
+          printf '%s\n' "$SIGNING_KEY_PEM" > "$KEY_FILE"
+          python3 scripts/sign_catalog.py sign \
+            --input catalog/v1/index.json \
+            --output catalog/v1/index.json.sig \
+            --private-key "$KEY_FILE"
+          rm -f "$KEY_FILE"
+          python3 scripts/sign_catalog.py verify \
+            --input catalog/v1/index.json \
+            --signature catalog/v1/index.json.sig \
+            --public-key keys/mirrors-k1.pub.pem
+
+      - name: Commit & push updated health state / signed catalog
+        if: ${{ inputs.dry_run != true }}
+        env:
+          INDEX_CHANGED: ${{ steps.rebuild.outputs.index_changed }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- state/catalog.json catalog/v1/; then
+            echo "No probe state or catalog changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/catalog.json catalog/v1/index.json catalog/v1/mirrors-seed.json
+          if [ -f catalog/v1/index.json.sig ]; then
+            git add catalog/v1/index.json.sig
+          fi
+          if [ "$INDEX_CHANGED" = "true" ]; then
+            SEQ="$(python3 -c 'import json; print(json.load(open("catalog/v1/index.json"))["catalogSeq"])')"
+            MSG="chore(catalog): update mirror health catalog (seq=${SEQ})"
+          else
+            MSG="chore(probe): update daily mirror health state"
+          fi
+          git commit -m "$MSG"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+          exit 1

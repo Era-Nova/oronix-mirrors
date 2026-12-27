@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "extraCaches": [
+    {
+      "id": "honkai",
+      "name": "Honkai Cachix",
+      "description": "Oronix 预构建桌面底座与 NUR 二进制缓存",
+      "url": "https://honkai.cachix.org",
+      "publicKey": "honkai.cachix.org-1:pl519y6s+PfkAR9Iqwsy5o5e+wjE2AZZrG9qB0SMrm8=",
+      "priority": 0,
+      "enabledByDefault": true
+    }
+  ]
+}

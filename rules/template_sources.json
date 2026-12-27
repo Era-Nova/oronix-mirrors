@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "templateSources": [
+    {
+      "id": "official",
+      "name": "Oronix Official",
+      "description": "Oronix 官方预设模板目录",
+      "url": "https://raw.githubusercontent.com/Era-Nova/oronix-packages/main/templates/index.json"
+    }
+  ]
+}

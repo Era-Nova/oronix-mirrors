@@ -1,0 +1,192 @@
+{
+  "format": "oronix-mirrors",
+  "schemaVersion": 1,
+  "catalogId": "era-nova-official",
+  "name": "Oronix 官方镜像与源目录",
+  "description": "国内常用镜像站、GitHub 加速节点、二进制缓存与软件/模板源目录",
+  "homepage": "https://github.com/Era-Nova/oronix-mirrors",
+  "catalogSeq": 1,
+  "generatedAt": "2026-12-27T07:00:00Z",
+  "defaultProfileByLang": {
+    "zh": "cn-default",
+    "*": "global-official"
+  },
+  "profiles": [
+    {
+      "id": "cn-default",
+      "name": "国内加速默认",
+      "description": "默认使用国内镜像站与自动健康轮换的 GitHub 加速节点",
+      "region": "cn",
+      "defaultMirrorId": "tuna",
+      "githubMirrorMode": "auto",
+      "githubMirrorIds": [
+        "hk-gh-proxy",
+        "gh-proxy"
+      ],
+      "extraCacheIds": [
+        "honkai"
+      ],
+      "packageSourceIds": [
+        "oronix-packages",
+        "qrzbing-nur-packages"
+      ],
+      "templateSourceIds": [
+        "official"
+      ]
+    },
+    {
+      "id": "global-official",
+      "name": "Global Official (Direct)",
+      "description": "Direct upstream NixOS, Alpine, and GitHub endpoints",
+      "region": "global",
+      "defaultMirrorId": "official",
+      "githubMirrorMode": "direct",
+      "githubMirrorIds": [],
+      "extraCacheIds": [
+        "honkai"
+      ],
+      "packageSourceIds": [
+        "oronix-packages",
+        "qrzbing-nur-packages"
+      ],
+      "templateSourceIds": [
+        "official"
+      ]
+    }
+  ],
+  "mirrors": [
+    {
+      "id": "nju",
+      "name": "南京大学 (NJU)",
+      "description": "南京大学开源镜像站（教育网/公网双栈）",
+      "region": "cn",
+      "baseUrl": "https://mirrors.nju.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "tuna",
+      "healthy": true,
+      "priority": 10
+    },
+    {
+      "id": "cernet",
+      "name": "校园网联合镜像站 (CERNET)",
+      "description": "教育网多校智能调度镜像",
+      "region": "cn",
+      "baseUrl": "https://mirrors.cernet.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "tuna",
+      "healthy": true,
+      "priority": 20
+    },
+    {
+      "id": "tuna",
+      "name": "清华大学 (TUNA)",
+      "description": "清华大学开源软件镜像站",
+      "region": "cn",
+      "baseUrl": "https://mirrors.tuna.tsinghua.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "nju",
+      "healthy": true,
+      "priority": 30
+    },
+    {
+      "id": "bfsu",
+      "name": "北京外国语大学 (BFSU)",
+      "description": "北外开源软件镜像站",
+      "region": "cn",
+      "baseUrl": "https://mirrors.bfsu.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "nju",
+      "healthy": true,
+      "priority": 40
+    },
+    {
+      "id": "ustc",
+      "name": "中国科学技术大学 (USTC)",
+      "description": "中科大开源软件镜像站",
+      "region": "cn",
+      "baseUrl": "https://mirrors.ustc.edu.cn",
+      "alpine": "",
+      "nix": "",
+      "backupId": "tuna",
+      "healthy": true,
+      "priority": 50
+    },
+    {
+      "id": "official",
+      "name": "官方上游 (Official)",
+      "description": "Alpine 与 NixOS 官方直连源",
+      "region": "global",
+      "baseUrl": "",
+      "alpine": "",
+      "nix": "",
+      "backupId": "",
+      "healthy": true,
+      "priority": 100
+    }
+  ],
+  "githubMirrors": [
+    {
+      "id": "hk-gh-proxy",
+      "name": "HK GH-Proxy",
+      "description": "香港公共 GitHub 加速反代",
+      "region": "cn",
+      "prefix": "https://hk.gh-proxy.org",
+      "healthy": true,
+      "priority": 10
+    },
+    {
+      "id": "gh-proxy",
+      "name": "GH-Proxy",
+      "description": "公共 GitHub 加速反代备用节点",
+      "region": "cn",
+      "prefix": "https://gh-proxy.com",
+      "healthy": true,
+      "priority": 20
+    }
+  ],
+  "extraCaches": [
+    {
+      "id": "honkai",
+      "name": "Honkai Cachix",
+      "description": "Oronix 预构建桌面底座与 NUR 二进制缓存",
+      "url": "https://honkai.cachix.org",
+      "publicKey": "honkai.cachix.org-1:pl519y6s+PfkAR9Iqwsy5o5e+wjE2AZZrG9qB0SMrm8=",
+      "priority": 0,
+      "enabledByDefault": true
+    }
+  ],
+  "packageSources": [
+    {
+      "id": "oronix-packages",
+      "name": "Oronix Packages",
+      "description": "Oronix 官方精选与封装软件包源",
+      "type": "flake",
+      "flakeUrl": "github:Era-Nova/oronix-packages",
+      "indexUrl": "https://raw.githubusercontent.com/Era-Nova/oronix-packages/main/store/index.json",
+      "attrStripPrefix": "",
+      "cacheId": "honkai"
+    },
+    {
+      "id": "qrzbing-nur-packages",
+      "name": "qrzbing/nur-packages",
+      "description": "中文常用应用与工具 NUR 软件源",
+      "type": "flake",
+      "flakeUrl": "github:qrzbing/nur-packages",
+      "indexUrl": "https://raw.githubusercontent.com/qrzbing/nur-packages/main/store/index.json",
+      "attrStripPrefix": "",
+      "cacheId": "honkai"
+    }
+  ],
+  "templateSources": [
+    {
+      "id": "official",
+      "name": "Oronix Official",
+      "description": "Oronix 官方预设模板目录",
+      "url": "https://raw.githubusercontent.com/Era-Nova/oronix-packages/main/templates/index.json"
+    }
+  ]
+}

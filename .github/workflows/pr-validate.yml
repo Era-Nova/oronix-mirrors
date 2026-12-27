@@ -1,0 +1,49 @@
+name: Validate Rules, Seed, Docs & Tooling
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Pure-Stdlib Validation, Drift Checks & Unit Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Python & OpenSSL versions
+        run: |
+          python3 --version
+          openssl version
+
+      - name: Run validation, seed/doc drift checks, and offline unit tests
+        run: make validate && make check-seed && make check-docs && make test
+
+      - name: Verify catalog signature if keys/mirrors-k1.pub.pem and index.json.sig exist
+        run: |
+          if [ -f keys/mirrors-k1.pub.pem ] && [ -f catalog/v1/index.json.sig ]; then
+            python3 scripts/sign_catalog.py verify \
+              --input catalog/v1/index.json \
+              --signature catalog/v1/index.json.sig \
+              --public-key keys/mirrors-k1.pub.pem
+          else
+            echo "Dedicated signing key not yet provisioned; skipping signature check."
+          fi
+
+      - name: Reject committed private keys in Git
+        run: |
+          set -euo pipefail
+          BAD_KEYS="$(git ls-files '*.key')"
+          BAD_PEMS="$(git ls-files '*.pem' ':!keys/*.pub.pem')"
+          if [ -n "$BAD_KEYS" ] || [ -n "$BAD_PEMS" ]; then
+            echo "ERROR: Private keys must never be committed to Git:" >&2
+            [ -n "$BAD_KEYS" ] && printf '%s\n' "$BAD_KEYS" >&2
+            [ -n "$BAD_PEMS" ] && printf '%s\n' "$BAD_PEMS" >&2
+            exit 1
+          fi

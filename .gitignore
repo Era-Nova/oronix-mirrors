@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+work/
+dist/
+out/
+tmp/
+*.tmp
+*.key
+*.pem
+!keys/*.pub.pem
+.DS_Store

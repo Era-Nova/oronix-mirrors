@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "githubMirrors": [
+    {
+      "id": "hk-gh-proxy",
+      "name": "HK GH-Proxy",
+      "description": "香港公共 GitHub 加速反代",
+      "region": "cn",
+      "prefix": "https://hk.gh-proxy.org",
+      "priority": 10
+    },
+    {
+      "id": "gh-proxy",
+      "name": "GH-Proxy",
+      "description": "公共 GitHub 加速反代备用节点",
+      "region": "cn",
+      "prefix": "https://gh-proxy.com",
+      "priority": 20
+    }
+  ]
+}

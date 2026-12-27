@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "catalogSeq": 1,
+  "lastUpdatedAt": "2026-12-27T07:00:00Z",
+  "mirrors": {
+    "nju": {
+      "healthy": true,
+      "consecutiveFailures": 0,
+      "lastCheckedAt": null,
+      "lastLatencyMs": null,
+      "lastError": ""
+    },
+    "cernet": {
+      "healthy": true,
+      "consecutiveFailures": 0,
+      "lastCheckedAt": null,
+      "lastLatencyMs": null,
+      "lastError": ""
+    },
+    "tuna": {
+      "healthy": true,
+      "consecutiveFailures": 0,
+      "lastCheckedAt": null,
+      "lastLatencyMs": null,
+      "lastError": ""
+    },
+    "bfsu": {
+      "healthy": true,
+      "consecutiveFailures": 0,
+      "lastCheckedAt": null,
+      "lastLatencyMs": null,
+      "lastError": ""
+    },
+    "ustc": {
+      "healthy": true,
+      "consecutiveFailures": 0,
+      "lastCheckedAt": null,
+      "lastLatencyMs": null,
+      "lastError": ""
+    }
+  },
+  "githubMirrors": {
+    "hk-gh-proxy": {
+      "healthy": true,
+      "consecutiveFailures": 0,
+      "lastCheckedAt": null,
+      "lastLatencyMs": null,
+      "lastError": ""
+    },
+    "gh-proxy": {
+      "healthy": true,
+      "consecutiveFailures": 0,
+      "lastCheckedAt": null,
+      "lastLatencyMs": null,
+      "lastError": ""
+    }
+  }
+}

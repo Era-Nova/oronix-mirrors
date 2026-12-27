@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "catalogId": "era-nova-official",
+  "name": "Oronix 官方镜像与源目录",
+  "description": "国内常用镜像站、GitHub 加速节点、二进制缓存与软件/模板源目录",
+  "homepage": "https://github.com/Era-Nova/oronix-mirrors",
+  "defaultProfileByLang": {
+    "zh": "cn-default",
+    "*": "global-official"
+  },
+  "profiles": [
+    {
+      "id": "cn-default",
+      "name": "国内加速默认",
+      "description": "默认使用国内镜像站与自动健康轮换的 GitHub 加速节点",
+      "region": "cn",
+      "defaultMirrorId": "tuna",
+      "githubMirrorMode": "auto",
+      "githubMirrorIds": [
+        "hk-gh-proxy",
+        "gh-proxy"
+      ],
+      "extraCacheIds": [
+        "honkai"
+      ],
+      "packageSourceIds": [
+        "oronix-packages",
+        "qrzbing-nur-packages"
+      ],
+      "templateSourceIds": [
+        "official"
+      ]
+    },
+    {
+      "id": "global-official",
+      "name": "Global Official (Direct)",
+      "description": "Direct upstream NixOS, Alpine, and GitHub endpoints",
+      "region": "global",
+      "defaultMirrorId": "official",
+      "githubMirrorMode": "direct",
+      "githubMirrorIds": [],
+      "extraCacheIds": [
+        "honkai"
+      ],
+      "packageSourceIds": [
+        "oronix-packages",
+        "qrzbing-nur-packages"
+      ],
+      "templateSourceIds": [
+        "official"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "packageSources": [
+    {
+      "id": "oronix-packages",
+      "name": "Oronix Packages",
+      "description": "Oronix 官方精选与封装软件包源",
+      "type": "flake",
+      "flakeUrl": "github:Era-Nova/oronix-packages",
+      "indexUrl": "https://raw.githubusercontent.com/Era-Nova/oronix-packages/main/store/index.json",
+      "attrStripPrefix": "",
+      "cacheId": "honkai"
+    },
+    {
+      "id": "qrzbing-nur-packages",
+      "name": "qrzbing/nur-packages",
+      "description": "中文常用应用与工具 NUR 软件源",
+      "type": "flake",
+      "flakeUrl": "github:qrzbing/nur-packages",
+      "indexUrl": "https://raw.githubusercontent.com/qrzbing/nur-packages/main/store/index.json",
+      "attrStripPrefix": "",
+      "cacheId": "honkai"
+    }
+  ]
+}

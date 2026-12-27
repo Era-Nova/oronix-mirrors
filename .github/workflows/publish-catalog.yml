@@ -1,0 +1,107 @@
+name: Publish Signed Mirrors Catalog on Rules Update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rules/**"
+      - "scripts/**"
+  workflow_dispatch:
+
+concurrency:
+  group: catalog-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Rebuild, Bump catalogSeq & Sign Catalog v1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate rules & state
+        run: make validate
+
+      - name: Rebuild docs and catalog; bump catalogSeq if index.json changed
+        id: rebuild
+        run: |
+          set -euo pipefail
+          make docs
+          make catalog
+          if git diff --quiet -- catalog/v1/index.json; then
+            echo "index_changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "index_changed=true" >> "$GITHUB_OUTPUT"
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.common import utc_now_iso, write_json
+
+          p = Path("state/catalog.json")
+          doc = json.loads(p.read_text(encoding="utf-8"))
+          doc["catalogSeq"] = int(doc.get("catalogSeq") or 0) + 1
+          doc["lastUpdatedAt"] = utc_now_iso()
+          write_json(p, doc)
+          print(f"Bumped catalogSeq to {doc['catalogSeq']}")
+          PY
+            make catalog
+          fi
+          make check-catalog
+          make check-docs
+          make test
+
+      - name: Sign catalog/v1/index.json
+        if: steps.rebuild.outputs.index_changed == 'true'
+        env:
+          SIGNING_KEY_PEM: ${{ secrets.ORONIX_MIRRORS_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY_PEM" ]; then
+            echo "ERROR: ORONIX_MIRRORS_SIGNING_KEY_PEM secret is not configured" >&2
+            exit 1
+          fi
+          if [ ! -f keys/mirrors-k1.pub.pem ]; then
+            echo "ERROR: keys/mirrors-k1.pub.pem is missing; provision dedicated keys per keys/README.md" >&2
+            exit 1
+          fi
+          KEY_FILE="$(mktemp "$RUNNER_TEMP/mirrors-signing-XXXXXX.key")"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          chmod 0600 "$KEY_FILE"
+          printf '%s\n' "$SIGNING_KEY_PEM" > "$KEY_FILE"
+          python3 scripts/sign_catalog.py sign \
+            --input catalog/v1/index.json \
+            --output catalog/v1/index.json.sig \
+            --private-key "$KEY_FILE"
+          rm -f "$KEY_FILE"
+          python3 scripts/sign_catalog.py verify \
+            --input catalog/v1/index.json \
+            --signature catalog/v1/index.json.sig \
+            --public-key keys/mirrors-k1.pub.pem
+
+      - name: Commit & push signed catalog
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- state/catalog.json catalog/v1/ docs/; then
+            echo "No catalog or docs changes to publish."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/catalog.json catalog/v1/index.json catalog/v1/mirrors-seed.json docs/MIRRORS.md docs/MIRRORS_zh.md
+          if [ -f catalog/v1/index.json.sig ]; then
+            git add catalog/v1/index.json.sig
+          fi
+          SEQ="$(python3 -c 'import json; print(json.load(open("catalog/v1/index.json"))["catalogSeq"])')"
+          git commit -m "chore(catalog): publish updated mirrors rules & docs (seq=${SEQ})"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+          exit 1
