@@ -6,36 +6,36 @@
     "nju": {
       "healthy": true,
       "consecutiveFailures": 0,
-      "lastCheckedAt": null,
-      "lastLatencyMs": null,
+      "lastCheckedAt": "2026-12-28T12:56:31Z",
+      "lastLatencyMs": 2162,
       "lastError": ""
     },
     "cernet": {
       "healthy": true,
       "consecutiveFailures": 0,
-      "lastCheckedAt": null,
-      "lastLatencyMs": null,
+      "lastCheckedAt": "2026-12-28T12:56:31Z",
+      "lastLatencyMs": 2475,
       "lastError": ""
     },
     "tuna": {
       "healthy": true,
       "consecutiveFailures": 0,
-      "lastCheckedAt": null,
-      "lastLatencyMs": null,
+      "lastCheckedAt": "2026-12-28T12:56:31Z",
+      "lastLatencyMs": 2649,
       "lastError": ""
     },
     "bfsu": {
       "healthy": true,
       "consecutiveFailures": 0,
-      "lastCheckedAt": null,
-      "lastLatencyMs": null,
+      "lastCheckedAt": "2026-12-28T12:56:31Z",
+      "lastLatencyMs": 2941,
       "lastError": ""
     },
     "ustc": {
       "healthy": true,
       "consecutiveFailures": 0,
-      "lastCheckedAt": null,
-      "lastLatencyMs": null,
+      "lastCheckedAt": "2026-12-28T12:56:31Z",
+      "lastLatencyMs": 2957,
       "lastError": ""
     }
   },
@@ -43,15 +43,15 @@
     "hk-gh-proxy": {
       "healthy": true,
       "consecutiveFailures": 0,
-      "lastCheckedAt": null,
-      "lastLatencyMs": null,
+      "lastCheckedAt": "2026-12-28T12:56:31Z",
+      "lastLatencyMs": 305,
       "lastError": ""
     },
     "gh-proxy": {
       "healthy": true,
       "consecutiveFailures": 0,
-      "lastCheckedAt": null,
-      "lastLatencyMs": null,
+      "lastCheckedAt": "2026-12-28T12:56:31Z",
+      "lastLatencyMs": 58,
       "lastError": ""
     }
   }
